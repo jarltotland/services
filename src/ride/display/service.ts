@@ -55,6 +55,7 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
     protected deviceData: DeviceData
     protected actualWorkout: Workout
     protected hideAll: boolean = false
+    protected rideMenuOpen: boolean = false
     protected simulated: boolean = false
 
     protected readonly onChangeState = this.setState.bind(this)
@@ -1440,6 +1441,7 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
 
         // the controller keys shift and steer the ride now, they don't navigate the app
         this.getControllerNavigation().pause()
+        this.rideMenuOpen = false
     }
 
     protected resetDeviceHandlers() {
@@ -1781,21 +1783,40 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
     }
 
     /**
+     * To be called by the front-end when it shows the ride menu (ride settings): while it is shown, the
+     * controller navigates the menu (feature toggle CONTROLLER_NAVIGATION).
+     */
+    onRideMenuOpened():void {
+        this.rideMenuOpen = true
+    }
+
+    /**
+     * To be called by the front-end when it closes the ride menu: the controller keys control the ride again.
+     */
+    onRideMenuClosed():void {
+        this.rideMenuOpen = false
+    }
+
+    /**
      * Key mapping used instead of the default one while the feature toggle CONTROLLER_NAVIGATION is set:
-     * - while the ride menu is shown (ride paused or finished), the controller navigates the menu
+     * - while the ride menu is shown, the controller navigates the menu
      * - a Zwift Click v2 keeps +/- for shifting, but uses its other buttons for the ride:
-     *   Y shows/hides the overlays, B pauses the ride (and so opens the ride menu),
+     *   Y shows/hides the overlays, B asks the front-end to open the ride menu (observer event `open-menu`),
      *   up/down change the workout intensity, but do not shift
      *
      * @param event the key-pressed event of the device ride service
      * @returns true if the key was handled, false if the default mapping applies
      */
     protected onControllerKeyPressed( event:ControllerKeyEvent):boolean {
-        if (this.state==='Paused' || this.state==='Finished')
-            return this.getControllerNavigation().navigate(event)
+        if (this.rideMenuOpen) {
+            // the keys belong to the menu now, also those that do not navigate
+            this.getControllerNavigation().navigate(event)
+            return true
+        }
 
         // only a Click v2 reports rawKey with its key presses (requires an incyclist-devices with rawKey)
-        if (this.state!=='Active' || !event?.deviceType?.startsWith('click') || !event.rawKey)
+        const riding = this.state==='Started' || this.state==='Active'
+        if (!riding || !event?.deviceType?.startsWith('click') || !event.rawKey)
             return false
 
         const {key,rawKey,duration=0} = event
@@ -1805,8 +1826,8 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
             return true
         }
         if (key==='b') {
-            this.logEvent({message:'controller key', key, action:'pause', eventSource:'user'})
-            this.pause('user')
+            this.logEvent({message:'controller key', key, action:'open menu', eventSource:'user'})
+            this.observer?.emit('open-menu')
             return true
         }
         // the direction pad: rawKey==key, whereas the +/- buttons report up/down with an r-shift/l-shift rawKey

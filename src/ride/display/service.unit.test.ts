@@ -944,6 +944,12 @@ describe('RideDisplayService', () => {
             expect(navigation.resume).toHaveBeenCalledTimes(1)
         })
 
+        test('a new ride starts with the ride menu closed', () => {
+            service.onRideMenuOpened()
+            service.initDeviceHandlers()
+            expect(service.rideMenuOpen).toBe(false)
+        })
+
         test('the navigation is paused once per ride, not per call', () => {
             service.initDeviceHandlers()
             service.initDeviceHandlers()
@@ -971,11 +977,15 @@ describe('RideDisplayService', () => {
             Inject('WorkoutRide', { inUse: jest.fn(() => workoutInUse), powerUp: jest.fn(), powerDown: jest.fn() })
             service = new RideDisplayService()
             service.state = 'Active'
+            service.rideMenuOpen = false
+            service.observer = { emit: jest.fn() }
             for (const fn of ['adjustPower', 'adjustWorkout', 'gearChange', 'forward', 'backward', 'toggleAllOverlays', 'pause', 'logEvent'])
                 jest.spyOn(service, fn).mockImplementation(() => undefined)
         })
 
         afterEach(() => {
+            service.observer = undefined
+            service.rideMenuOpen = false
             Inject('ControllerNavigation', null)
             Inject('WorkoutRide', null)
             jest.restoreAllMocks()
@@ -998,8 +1008,8 @@ describe('RideDisplayService', () => {
                 expect(service.pause).not.toHaveBeenCalled()
             })
 
-            test('no navigation while paused', () => {
-                service.state = 'Paused'
+            test('no navigation while the ride menu is shown', () => {
+                service.onRideMenuOpened()
                 press('b')
                 expect(navigation.navigate).not.toHaveBeenCalled()
                 expect(service.adjustPower).toHaveBeenCalledWith(false, false, false)
@@ -1025,11 +1035,25 @@ describe('RideDisplayService', () => {
                 expect(service.logEvent).toHaveBeenCalledWith(OC({ message: 'controller key', key: 'y', action: 'toggle overlays', eventSource: 'user' }))
             })
 
-            test('Click v2 B pauses the ride', () => {
+            test.each(['Started', 'Active'])('Click v2 B asks for the ride menu (ride %s)', (state) => {
+                service.state = state
                 clickV2('b')
-                expect(service.pause).toHaveBeenCalledWith('user')
+                expect(service.observer.emit).toHaveBeenCalledWith('open-menu')
                 expect(service.adjustPower).not.toHaveBeenCalled()
-                expect(service.logEvent).toHaveBeenCalledWith(OC({ message: 'controller key', key: 'b', action: 'pause', eventSource: 'user' }))
+                expect(service.logEvent).toHaveBeenCalledWith(OC({ message: 'controller key', key: 'b', action: 'open menu', eventSource: 'user' }))
+            })
+
+            test('Click v2 Y works before the activity went active (ride Started)', () => {
+                service.state = 'Started'
+                clickV2('y')
+                expect(service.toggleAllOverlays).toHaveBeenCalledTimes(1)
+            })
+
+            test('Click v2 keys keep the default before the ride started', () => {
+                service.state = 'Starting'
+                clickV2('y')
+                expect(service.toggleAllOverlays).not.toHaveBeenCalled()
+                expect(service.adjustPower).toHaveBeenCalled()
             })
 
             test('Click v2 direction pad up/down does not shift without a workout', () => {
@@ -1073,18 +1097,27 @@ describe('RideDisplayService', () => {
                 expect(service.pause).not.toHaveBeenCalled()
             })
 
-            test.each(['Paused', 'Finished'])('the controller navigates the ride menu while the ride is %s', (state) => {
-                service.state = state
+            test('the controller navigates the ride menu while it is shown', () => {
+                service.onRideMenuOpened()
                 clickV2('b')
                 expect(navigation.navigate).toHaveBeenCalledWith(OC({ key: 'b' }))
+                expect(service.observer.emit).not.toHaveBeenCalled()
                 expect(service.adjustPower).not.toHaveBeenCalled()
             })
 
-            test('a key that does not navigate the ride menu keeps the default', () => {
-                service.state = 'Paused'
+            test('keys that do not navigate do nothing while the ride menu is shown', () => {
+                service.onRideMenuOpened()
                 navigation.navigate.mockReturnValue(false)
                 press('r-shift-up')
-                expect(service.gearChange).toHaveBeenCalledWith(1)
+                expect(service.gearChange).not.toHaveBeenCalled()
+            })
+
+            test('the keys control the ride again when the ride menu is closed', () => {
+                service.onRideMenuOpened()
+                service.onRideMenuClosed()
+                clickV2('y')
+                expect(navigation.navigate).not.toHaveBeenCalled()
+                expect(service.toggleAllOverlays).toHaveBeenCalled()
             })
         })
     })
