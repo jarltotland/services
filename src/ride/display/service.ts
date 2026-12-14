@@ -8,6 +8,7 @@ import { useRouteList } from "../../routes";
 import { Route } from "../../routes/base/model/route";
 import { CurrentRideDeviceInfo, CurrentRideState, IRideModeService, RideType, StartContentInfo, StartDeviceState, StartPhase, StartReadyInfo } from "../base";
 import { AdapterStateInfo, isVirtualShiftingEnabled as checkVirtualShiftingEnabled, useDeviceRide } from "../../devices/ride";
+import { useControllerNavigation } from "../../devices/navigation";
 import { useDeviceConfiguration } from "../../devices/configuration";
 import { usePairingVisitTracker } from "../../devices/page/base/visit-log-factory";
 import { useDevicePairing } from "../../devices/pairing";
@@ -1436,7 +1437,9 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
         devices.on( 'start-error',   h.deviceStartNOKHandler)
         devices.on( 'cycling-mode-toggle', h.toggleCyclingModeHandler)
         devices.on( 'key-pressed', h.deviceKeyPressedHandler)
-        
+
+        // the controller keys shift and steer the ride now, they don't navigate the app
+        this.getControllerNavigation().pause()
     }
 
     protected resetDeviceHandlers() {
@@ -1453,6 +1456,7 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
         devices.off( 'start-error',   h.deviceStartNOKHandler)
         devices.off( 'cycling-mode-toggle', h.toggleCyclingModeHandler)
         devices.off( 'key-pressed', h.deviceKeyPressedHandler)
+        this.getControllerNavigation().resume()
 
         delete this.startDeviceHandlers        
     }
@@ -2186,6 +2190,11 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
     @Injectable
     protected getDeviceRide() {
         return useDeviceRide() 
+    }
+
+    @Injectable
+    protected getControllerNavigation() {
+        return useControllerNavigation()
     }
 
     @Injectable

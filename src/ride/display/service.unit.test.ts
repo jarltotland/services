@@ -893,10 +893,21 @@ describe('RideDisplayService', () => {
         let service: any
         let devices: EventEmitter
 
+        let navigation: { pause: jest.Mock, resume: jest.Mock }
+
         beforeEach(() => {
             devices = new EventEmitter()
+            navigation = { pause: jest.fn(), resume: jest.fn() }
+            Inject('ControllerNavigation', navigation)
             service = new RideDisplayService()
             service.getDeviceRide = jest.fn().mockReturnValue(devices)
+        })
+
+        afterEach(() => {
+            // the service is a singleton: no handlers may be left for the next test
+            service.resetDeviceHandlers()
+            Inject('ControllerNavigation', null)
+            jest.clearAllMocks()
         })
 
         const startAndStopRide = () => {
@@ -921,6 +932,25 @@ describe('RideDisplayService', () => {
             devices.emit('key-pressed', { key: 'ShiftUp' }, 'udid')
 
             expect(service.onDeviceKeyPressed).toHaveBeenCalledTimes(1)
+        })
+
+        test('the controller keys stop navigating the app while the ride uses them', () => {
+            service.initDeviceHandlers()
+            expect(navigation.pause).toHaveBeenCalledTimes(1)
+            expect(navigation.resume).not.toHaveBeenCalled()
+
+            service.resetDeviceHandlers()
+            expect(navigation.resume).toHaveBeenCalledTimes(1)
+        })
+
+        test('the navigation is paused once per ride, not per call', () => {
+            service.initDeviceHandlers()
+            service.initDeviceHandlers()
+            service.resetDeviceHandlers()
+            service.resetDeviceHandlers()
+
+            expect(navigation.pause).toHaveBeenCalledTimes(1)
+            expect(navigation.resume).toHaveBeenCalledTimes(1)
         })
     })
 
