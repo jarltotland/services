@@ -7,12 +7,15 @@ describe('ControllerNavigationService', () => {
     let service: ControllerNavigationService
     let devices: EventEmitter
     let navigated: string[]
+    let enabled: boolean
 
     const press = (key: string) => devices.emit('key-pressed', { key, duration: 100 }, 'udid')
 
     beforeEach(() => {
         devices = new EventEmitter()
         Inject('DeviceRide', devices)
+        enabled = true
+        Inject('AppState', { hasFeature: jest.fn((feature: string) => enabled && feature === 'CONTROLLER_NAVIGATION') })
         service = new ControllerNavigationService()
         navigated = []
         service.on('navigate', (action: string) => navigated.push(action))
@@ -21,6 +24,7 @@ describe('ControllerNavigationService', () => {
 
     afterEach(() => {
         Inject('DeviceRide', null)
+        Inject('AppState', null)
         service.removeAllListeners()
         const singleton = service as unknown as { reset: () => void }
         singleton.reset()
@@ -99,7 +103,55 @@ describe('ControllerNavigationService', () => {
         })
     })
 
+    describe('isEnabled', () => {
+        test('true when the feature toggle is set', () => {
+            expect(service.isEnabled()).toBe(true)
+        })
+
+        test('false when the feature toggle is not set', () => {
+            enabled = false
+            expect(service.isEnabled()).toBe(false)
+        })
+
+        test('no navigation when the feature toggle is not set', () => {
+            enabled = false
+            service.start()
+            press('right')
+
+            expect(navigated).toEqual([])
+            expect(service.logEvent).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('navigate', () => {
+        test('navigates also while paused', () => {
+            service.start()
+            service.pause()
+
+            expect(service.navigate({ key: 'b' })).toBe(true)
+            expect(navigated).toEqual(['back'])
+        })
+
+        test('does nothing when the feature toggle is not set', () => {
+            enabled = false
+
+            expect(service.navigate({ key: 'b' })).toBe(false)
+            expect(navigated).toEqual([])
+        })
+
+        test('returns false for a key that does not navigate', () => {
+            expect(service.navigate({ key: 'y' })).toBe(false)
+            expect(navigated).toEqual([])
+        })
+    })
+
     describe('isActive', () => {
+        test('false when the feature toggle is not set', () => {
+            enabled = false
+            service.start()
+            expect(service.isActive()).toBe(false)
+        })
+
         test('false before start', () => {
             expect(service.isActive()).toBe(false)
         })

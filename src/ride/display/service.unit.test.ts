@@ -907,6 +907,7 @@ describe('RideDisplayService', () => {
             // the service is a singleton: no handlers may be left for the next test
             service.resetDeviceHandlers()
             Inject('ControllerNavigation', null)
+            jest.restoreAllMocks()
             jest.clearAllMocks()
         })
 
@@ -923,7 +924,7 @@ describe('RideDisplayService', () => {
         })
 
         test('a controller key press is handled once, no matter how many rides were started before', () => {
-            service.onDeviceKeyPressed = jest.fn()
+            jest.spyOn(service, 'onDeviceKeyPressed').mockImplementation(() => undefined)
 
             startAndStopRide()
             startAndStopRide()
@@ -951,6 +952,140 @@ describe('RideDisplayService', () => {
 
             expect(navigation.pause).toHaveBeenCalledTimes(1)
             expect(navigation.resume).toHaveBeenCalledTimes(1)
+        })
+    })
+
+
+    describe('onDeviceKeyPressed', () => {
+        let service: any
+        let navigation: { isEnabled: jest.Mock, navigate: jest.Mock }
+        let workoutInUse: boolean
+
+        const press = (key: string, extra: object = {}) => service.onDeviceKeyPressed({ key, duration: 100, ...extra }, 'udid')
+        const clickV2 = (key: string, rawKey: string = key) => press(key, { rawKey, deviceType: 'click-v2-right' })
+
+        beforeEach(() => {
+            navigation = { isEnabled: jest.fn().mockReturnValue(false), navigate: jest.fn().mockReturnValue(true) }
+            Inject('ControllerNavigation', navigation)
+            workoutInUse = false
+            Inject('WorkoutRide', { inUse: jest.fn(() => workoutInUse), powerUp: jest.fn(), powerDown: jest.fn() })
+            service = new RideDisplayService()
+            service.state = 'Active'
+            for (const fn of ['adjustPower', 'adjustWorkout', 'gearChange', 'forward', 'backward', 'toggleAllOverlays', 'pause', 'logEvent'])
+                jest.spyOn(service, fn).mockImplementation(() => undefined)
+        })
+
+        afterEach(() => {
+            Inject('ControllerNavigation', null)
+            Inject('WorkoutRide', null)
+            jest.restoreAllMocks()
+            jest.clearAllMocks()
+        })
+
+        describe('feature toggle CONTROLLER_NAVIGATION not set (default)', () => {
+            test.each([
+                ['up', 'r-shift-up', 'adjustPower'],
+                ['up', 'up', 'adjustPower'],
+                ['down', 'down', 'adjustPower'],
+                ['y', 'y', 'adjustPower'],
+                ['b', 'b', 'adjustPower'],
+                ['a', 'a', 'forward'],
+                ['z', 'z', 'backward'],
+            ])('Click v2 %s (%s) keeps the default: %s', (key, rawKey, fn) => {
+                clickV2(key, rawKey)
+                expect(service[fn]).toHaveBeenCalled()
+                expect(service.toggleAllOverlays).not.toHaveBeenCalled()
+                expect(service.pause).not.toHaveBeenCalled()
+            })
+
+            test('no navigation while paused', () => {
+                service.state = 'Paused'
+                press('b')
+                expect(navigation.navigate).not.toHaveBeenCalled()
+                expect(service.adjustPower).toHaveBeenCalledWith(false, false, false)
+            })
+        })
+
+        describe('feature toggle CONTROLLER_NAVIGATION set', () => {
+            beforeEach(() => {
+                navigation.isEnabled.mockReturnValue(true)
+            })
+
+            test('Click v2 +/- still shift', () => {
+                clickV2('up', 'r-shift-up')
+                clickV2('down', 'l-shift-up')
+                expect(service.adjustPower).toHaveBeenNthCalledWith(1, true, false)
+                expect(service.adjustPower).toHaveBeenNthCalledWith(2, false, false)
+            })
+
+            test('Click v2 Y shows/hides the overlays', () => {
+                clickV2('y')
+                expect(service.toggleAllOverlays).toHaveBeenCalledTimes(1)
+                expect(service.adjustPower).not.toHaveBeenCalled()
+                expect(service.logEvent).toHaveBeenCalledWith(OC({ message: 'controller key', key: 'y', action: 'toggle overlays', eventSource: 'user' }))
+            })
+
+            test('Click v2 B pauses the ride', () => {
+                clickV2('b')
+                expect(service.pause).toHaveBeenCalledWith('user')
+                expect(service.adjustPower).not.toHaveBeenCalled()
+                expect(service.logEvent).toHaveBeenCalledWith(OC({ message: 'controller key', key: 'b', action: 'pause', eventSource: 'user' }))
+            })
+
+            test('Click v2 direction pad up/down does not shift without a workout', () => {
+                clickV2('up')
+                clickV2('down')
+                expect(service.adjustPower).not.toHaveBeenCalled()
+                expect(service.adjustWorkout).not.toHaveBeenCalled()
+            })
+
+            test('Click v2 direction pad up/down changes the workout intensity', () => {
+                workoutInUse = true
+                clickV2('up')
+                clickV2('down', 'down')
+                expect(service.adjustWorkout).toHaveBeenNthCalledWith(1, true, 1)
+                expect(service.adjustWorkout).toHaveBeenNthCalledWith(2, false, 1)
+                expect(service.adjustPower).not.toHaveBeenCalled()
+            })
+
+            test('a long press changes the workout intensity in large steps', () => {
+                workoutInUse = true
+                press('up', { rawKey: 'up', deviceType: 'click-v2-left', duration: 1500 })
+                expect(service.adjustWorkout).toHaveBeenCalledWith(true, 5)
+            })
+
+            test.each([['a', 'forward'], ['z', 'backward']])('Click v2 %s keeps the default: %s', (key, fn) => {
+                clickV2(key)
+                expect(service[fn]).toHaveBeenCalled()
+            })
+
+            test('other controllers keep the default mapping', () => {
+                press('y', { rawKey: 'y', deviceType: 'right' })
+                press('b', { rawKey: 'b', deviceType: 'right' })
+                expect(service.adjustPower).toHaveBeenCalledTimes(2)
+                expect(service.toggleAllOverlays).not.toHaveBeenCalled()
+                expect(service.pause).not.toHaveBeenCalled()
+            })
+
+            test('a Click v2 without rawKey (older incyclist-devices) keeps the default mapping', () => {
+                press('b', { deviceType: 'click-v2-right' })
+                expect(service.adjustPower).toHaveBeenCalledWith(false, false, false)
+                expect(service.pause).not.toHaveBeenCalled()
+            })
+
+            test.each(['Paused', 'Finished'])('the controller navigates the ride menu while the ride is %s', (state) => {
+                service.state = state
+                clickV2('b')
+                expect(navigation.navigate).toHaveBeenCalledWith(OC({ key: 'b' }))
+                expect(service.adjustPower).not.toHaveBeenCalled()
+            })
+
+            test('a key that does not navigate the ride menu keeps the default', () => {
+                service.state = 'Paused'
+                navigation.navigate.mockReturnValue(false)
+                press('r-shift-up')
+                expect(service.gearChange).toHaveBeenCalledWith(1)
+            })
         })
     })
 

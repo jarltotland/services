@@ -8,7 +8,7 @@ import { useRouteList } from "../../routes";
 import { Route } from "../../routes/base/model/route";
 import { CurrentRideDeviceInfo, CurrentRideState, IRideModeService, RideType, StartContentInfo, StartDeviceState, StartPhase, StartReadyInfo } from "../base";
 import { AdapterStateInfo, isVirtualShiftingEnabled as checkVirtualShiftingEnabled, useDeviceRide } from "../../devices/ride";
-import { useControllerNavigation } from "../../devices/navigation";
+import { ControllerKeyEvent, useControllerNavigation } from "../../devices/navigation";
 import { useDeviceConfiguration } from "../../devices/configuration";
 import { usePairingVisitTracker } from "../../devices/page/base/visit-log-factory";
 import { useDevicePairing } from "../../devices/pairing";
@@ -1762,6 +1762,9 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
     }
 
     protected onDeviceKeyPressed( event /*: DeviceKeypressedEvent*/, udid:string) {
+        if (this.getControllerNavigation().isEnabled() && this.onControllerKeyPressed(event))
+            return
+
         const {key, /*deviceType,*/ duration} = event
         if (key==='up') this.adjustPower(true,duration>1000)
         else if (key==='down') this.adjustPower(false,duration>1000);
@@ -1775,6 +1778,44 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
         else if (key=='z') this.backward()
 
 
+    }
+
+    /**
+     * Key mapping used instead of the default one while the feature toggle CONTROLLER_NAVIGATION is set:
+     * - while the ride menu is shown (ride paused or finished), the controller navigates the menu
+     * - a Zwift Click v2 keeps +/- for shifting, but uses its other buttons for the ride:
+     *   Y shows/hides the overlays, B pauses the ride (and so opens the ride menu),
+     *   up/down change the workout intensity, but do not shift
+     *
+     * @param event the key-pressed event of the device ride service
+     * @returns true if the key was handled, false if the default mapping applies
+     */
+    protected onControllerKeyPressed( event:ControllerKeyEvent):boolean {
+        if (this.state==='Paused' || this.state==='Finished')
+            return this.getControllerNavigation().navigate(event)
+
+        // only a Click v2 reports rawKey with its key presses (requires an incyclist-devices with rawKey)
+        if (this.state!=='Active' || !event?.deviceType?.startsWith('click') || !event.rawKey)
+            return false
+
+        const {key,rawKey,duration=0} = event
+        if (key==='y') {
+            this.logEvent({message:'controller key', key, action:'toggle overlays', eventSource:'user'})
+            this.toggleAllOverlays()
+            return true
+        }
+        if (key==='b') {
+            this.logEvent({message:'controller key', key, action:'pause', eventSource:'user'})
+            this.pause('user')
+            return true
+        }
+        // the direction pad: rawKey==key, whereas the +/- buttons report up/down with an r-shift/l-shift rawKey
+        if ((key==='up' || key==='down') && rawKey===key) {
+            if (this.getWorkoutRide().inUse())
+                this.adjustWorkout(key==='up', duration>1000 ? 5:1)
+            return true
+        }
+        return false
     }
 
     protected startListeningForDeviceData() {
