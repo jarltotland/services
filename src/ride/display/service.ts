@@ -1801,7 +1801,7 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
      * Key mapping used instead of the default one while the feature toggle CONTROLLER_NAVIGATION is set:
      * - while the ride menu is shown, the controller navigates the menu
      * - a Zwift Click v2 keeps +/- for shifting, but uses its other buttons for the ride:
-     *   Y shows/hides the overlays, B asks the front-end to open the ride menu (observer event `open-menu`),
+     *   Y shows/hides the overlays (a long press: toggles the cycling mode, e.g. ERG), B asks the front-end to open the ride menu (observer event `open-menu`),
      *   up/down change the workout intensity, but do not shift
      *
      * @param event the key-pressed event of the device ride service
@@ -1820,6 +1820,11 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
             return false
 
         const {key,rawKey,duration=0} = event
+        if (key==='y' && duration>1000) {
+            this.logEvent({message:'controller key', key, duration, action:'toggle cycling mode', eventSource:'user'})
+            this.toggleCyclingMode()
+            return true
+        }
         if (key==='y') {
             this.logEvent({message:'controller key', key, action:'toggle overlays', eventSource:'user'})
             this.toggleAllOverlays()

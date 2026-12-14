@@ -979,7 +979,7 @@ describe('RideDisplayService', () => {
             service.state = 'Active'
             service.rideMenuOpen = false
             service.observer = { emit: jest.fn() }
-            for (const fn of ['adjustPower', 'adjustWorkout', 'gearChange', 'forward', 'backward', 'toggleAllOverlays', 'pause', 'logEvent'])
+            for (const fn of ['toggleCyclingMode', 'adjustPower', 'adjustWorkout', 'gearChange', 'forward', 'backward', 'toggleAllOverlays', 'pause', 'logEvent'])
                 jest.spyOn(service, fn).mockImplementation(() => undefined)
         })
 
@@ -1041,6 +1041,19 @@ describe('RideDisplayService', () => {
                 expect(service.observer.emit).toHaveBeenCalledWith('open-menu')
                 expect(service.adjustPower).not.toHaveBeenCalled()
                 expect(service.logEvent).toHaveBeenCalledWith(OC({ message: 'controller key', key: 'b', action: 'open menu', eventSource: 'user' }))
+            })
+
+            test('a long press on Click v2 Y toggles the cycling mode (ERG), like the c key', () => {
+                press('y', { rawKey: 'y', deviceType: 'click-v2-left', duration: 1500 })
+                expect(service.toggleCyclingMode).toHaveBeenCalledTimes(1)
+                expect(service.toggleAllOverlays).not.toHaveBeenCalled()
+                expect(service.adjustPower).not.toHaveBeenCalled()
+                expect(service.logEvent).toHaveBeenCalledWith(OC({ message: 'controller key', key: 'y', action: 'toggle cycling mode', eventSource: 'user' }))
+            })
+
+            test('a short press on Click v2 Y does not toggle the cycling mode', () => {
+                clickV2('y')
+                expect(service.toggleCyclingMode).not.toHaveBeenCalled()
             })
 
             test('Click v2 Y works before the activity went active (ride Started)', () => {
